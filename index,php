@@ -1,0 +1,300 @@
+
+<?php
+
+session_start();
+
+require_once "functions.php";
+
+$errors = [];
+$success = "";
+
+$studentId = "";
+$name = "";
+$subject = "";
+
+if (empty($_SESSION["csrf_token"])) {
+    $_SESSION["csrf_token"] = bin2hex(random_bytes(32));
+}
+
+if (isset($_SESSION["success"])) {
+    $success = $_SESSION["success"];
+    unset($_SESSION["success"]);
+}
+
+try {
+    initializeStorage();
+} catch (RuntimeException $exception) {
+    $errors[] = "Storage is unavailable.";
+}
+
+
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
+
+    $studentId = input("student_id");
+    $name = input("name");
+    $subject = input("subject");
+
+    if (!hash_equals(
+        $_SESSION["csrf_token"],
+        input("csrf_token")
+    )) {
+        $errors[] = "Invalid request. Please try again.";
+    }
+
+
+    if ($studentId === "") {
+        $errors[] = "Student ID is required.";
+    }
+
+   
+    if ($name === "") {
+        $errors[] = "Student name is required.";
+    }
+
+ 
+    if ($subject === "") {
+        $errors[] = "Subject is required.";
+    }
+
+ 
+    $file = $_FILES["assignment"] ?? null;
+
+    $uploadErrors = validateUpload($file);
+
+    $errors = array_merge($errors, $uploadErrors);
+
+    if (empty($errors)) {
+
+        $storedName = generateFileName("pdf");
+
+        $destination = UPLOAD_DIR . "/" . $storedName;
+
+        if (saveUpload($file, $destination)) {
+
+            $student = [
+                "student_id" => $studentId,
+                "name" => $name,
+                "subject" => $subject,
+                "original_name" => basename(
+                    str_replace("\\", "/", $file["name"])
+                ),
+                "size" => filesize($destination)
+            ];
+
+   
+            if (logSubmission($student, $storedName)) {
+
+                $_SESSION["success"] =
+                    "Assignment submitted successfully!";
+
+                header("Location: index.php");
+                exit;
+
+            } else {
+
+            
+                if (is_file($destination)) {
+                    unlink($destination);
+                }
+
+                $errors[] = "Unable to save submission record.";
+            }
+
+        } else {
+
+            $errors[] = "Unable to save the uploaded file.";
+        }
+    }
+}
+
+?>
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Student Assignment Submission</title>
+
+    <link rel="stylesheet" href="style.css">
+
+</head>
+
+<body>
+
+<div class="container">
+
+    <header>
+
+        <span class="tag">WEB DEVELOPMENT II</span>
+
+        <h1>Assignment Submission</h1>
+
+        <p>Lecture 04 — PHP Mini Project</p>
+
+    </header>
+
+    <nav>
+
+        <a href="index.php" class="active">
+            Submit Assignment
+        </a>
+
+        <a href="submissions.php">
+            View Submissions
+        </a>
+
+    </nav>
+
+    <main>
+
+        <?php if ($success !== ""): ?>
+
+            <div class="success-box">
+
+                <strong>Submission Successful!</strong>
+
+                <p><?= e($success) ?></p>
+
+                <a href="submissions.php">
+                    View submitted assignments
+                </a>
+
+            </div>
+
+        <?php endif; ?>
+
+        <?php if (!empty($errors)): ?>
+
+            <div class="error-box">
+
+                <strong>Please correct the following errors:</strong>
+
+                <ul>
+
+                    <?php foreach ($errors as $error): ?>
+
+                        <li><?= e($error) ?></li>
+
+                    <?php endforeach; ?>
+
+                </ul>
+
+            </div>
+
+        <?php endif; ?>
+
+        <h2>Submit Your Assignment</h2>
+
+        <p class="description">
+            Enter your information and upload your PDF assignment.
+        </p>
+
+        <form action="index.php"
+              method="POST"
+              enctype="multipart/form-data"
+              novalidate>
+
+            <input
+                type="hidden"
+                name="csrf_token"
+                value="<?= e($_SESSION["csrf_token"]) ?>"
+            >
+
+            <div class="form-group">
+
+                <label for="student_id">Student ID</label>
+
+                <input
+                    type="text"
+                    id="student_id"
+                    name="student_id"
+                    placeholder="Example: 2026001"
+                    value="<?= e($studentId) ?>"
+                    required
+                >
+
+            </div>
+
+            <div class="form-group">
+
+                <label for="name">Full Name</label>
+
+                <input
+                    type="text"
+                    id="name"
+                    name="name"
+                    placeholder="Enter your full name"
+                    value="<?= e($name) ?>"
+                    required
+                >
+
+            </div>
+
+            <div class="form-group">
+
+                <label for="subject">Subject</label>
+
+                <input
+                    type="text"
+                    id="subject"
+                    name="subject"
+                    placeholder="Example: Web Development II"
+                    value="<?= e($subject) ?>"
+                    required
+                >
+
+            </div>
+
+            <div class="form-group">
+
+                <label for="assignment">
+                    Assignment File
+                </label>
+
+                <div class="upload-area">
+
+                    <div class="file-icon">PDF</div>
+
+                    <h3>Upload your assignment</h3>
+
+                    <p>PDF documents only — Maximum 2 MB</p>
+
+                    <input
+                        type="file"
+                        id="assignment"
+                        name="assignment"
+                        accept=".pdf,application/pdf"
+                        required
+                    >
+
+                </div>
+
+            </div>
+
+            <button type="submit" class="button">
+
+                Submit Assignment
+
+            </button>
+
+        </form>
+
+    </main>
+
+    <footer>
+
+        Web Development II | Lecture 04 | PHP Mini Project
+
+    </footer>
+
+</div>
+
+</body>
+
+</html>
